@@ -253,8 +253,21 @@ class GMC:
         # find the keypoints
         keypoints = cv2.goodFeaturesToTrack(frame, mask=None, **self.feature_params)
 
-        # Handle first frame
-        if not self.initializedFirstFrame:
+        # Handle first frame, OR a previous frame that left us without usable state to
+        # track from: goodFeaturesToTrack can return None when a frame has too little
+        # texture (blank wall, sky, lens flare, motion blur, a corrupted decode), and a
+        # resolution change mid-stream leaves prevFrame with a stale shape - either one
+        # would otherwise crash calcOpticalFlowPyrLK below (prevPts=None or a size
+        # mismatch), and since the exception aborts this method before reaching the
+        # "store to next iteration" lines, that bad state would persist and fail every
+        # subsequent frame too. Treat all of these as "(re)start tracking from scratch".
+        if (
+            not self.initializedFirstFrame
+            or self.prevKeyPoints is None
+            or len(self.prevKeyPoints) == 0
+            or self.prevFrame is None
+            or self.prevFrame.shape != frame.shape
+        ):
             # Initialize data
             self.prevFrame = frame.copy()
             self.prevKeyPoints = copy.copy(keypoints)
